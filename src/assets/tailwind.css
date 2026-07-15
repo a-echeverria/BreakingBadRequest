@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* DevTools panel iframes don't give 100vh a usable value; anchor heights to the
+   real container so the panel's flex layout can fill it instead of collapsing. */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}

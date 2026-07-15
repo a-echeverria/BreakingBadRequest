@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- background -->
+  <rect x="0" y="0" width="128" height="128" rx="26" fill="#173d27"/>
+  <!-- shoulders / suit -->
+  <path d="M16 128 C16 98 36 82 64 82 C92 82 112 98 112 128 Z" fill="#e0b400"/>
+  <!-- head / hood -->
+  <ellipse cx="64" cy="54" rx="31" ry="33" fill="#f4c500"/>
+  <!-- face mask plate -->
+  <rect x="43" y="34" width="42" height="52" rx="19" fill="#2b2b2b"/>
+  <!-- eye lenses -->
+  <circle cx="53" cy="53" r="8.5" fill="#a8e6cf" stroke="#141414" stroke-width="2.5"/>
+  <circle cx="75" cy="53" r="8.5" fill="#a8e6cf" stroke="#141414" stroke-width="2.5"/>
+  <!-- respirator filter -->
+  <circle cx="64" cy="75" r="9.5" fill="#3a3a3a" stroke="#141414" stroke-width="2.5"/>
+  <circle cx="64" cy="75" r="3.8" fill="#1a1a1a"/>
+</svg>

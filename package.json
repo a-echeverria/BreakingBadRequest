@@ -1,0 +1,33 @@
+{
+  "name": "breaking-bad-request",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build:firefox": "vite build --mode firefox",
+    "build:chrome": "vite build --mode chrome",
+    "dev:firefox": "vite build --watch --mode firefox",
+    "type-check": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lint": "^6.9.7",
+    "@codemirror/state": "^6.7.1",
+    "@codemirror/view": "^6.43.6",
+    "codemirror": "^6.0.2",
+    "pinia": "^2.3.1",
+    "vue": "^3.5.13",
+    "webextension-polyfill": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/webextension-polyfill": "^0.10.7",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.4",
+    "vite-plugin-web-extension": "^4.2.0",
+    "vue-tsc": "^2.2.8"
+  },
+  "type": "module"
+}
