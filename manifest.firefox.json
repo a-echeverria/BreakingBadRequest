@@ -5,7 +5,7 @@
   "description": "Developer tool for API mocking and HTTP header modification",
   "browser_specific_settings": {
     "gecko": {
-      "id": "breakingbadrequest@local.dev",
+      "id": "breakingbadrequest@engrea.dev",
       "strict_min_version": "128.0",
       "data_collection_permissions": {
         "required": ["none"]
