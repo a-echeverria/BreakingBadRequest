@@ -2,7 +2,7 @@
 import { ref, watch, computed } from 'vue'
 import type { Rule, HeaderAction } from '../../shared/types'
 import JsonEditor from './JsonEditor.vue'
-const props = defineProps<{ rule: Rule | null; open: boolean }>()
+const props = defineProps<{ rule: Rule | null; open: boolean; groups?: string[] }>()
 const emit = defineEmits<{ save: [rule: Rule]; close: [] }>()
 const form = ref<Rule>(emptyRule())
 function emptyRequest() {
@@ -11,7 +11,7 @@ function emptyRequest() {
 function emptyRule(): Rule {
   const now = Date.now()
   return { id: now.toString(), name: '', urlPattern: '', isActive: true, type: 'mock',
-    createdAt: now, updatedAt: now,
+    createdAt: now, updatedAt: now, group: '',
     mock: { method: 'GET', statusCode: 200, responseBody: '{}', contentType: 'application/json', headers: [] },
     request: emptyRequest() }
 }
@@ -20,6 +20,7 @@ watch(() => props.rule, (r) => {
     form.value = JSON.parse(JSON.stringify(r))
     if (form.value.mock && !form.value.mock.headers) form.value.mock.headers = []
     if (!form.value.request) form.value.request = emptyRequest()
+    if (form.value.group == null) form.value.group = ''
   }
   else form.value = emptyRule()
 }, { immediate: true })
@@ -52,9 +53,23 @@ const OPS: { value: HeaderAction['operation']; label: string }[] = [
         </div>
         <form @submit.prevent="handleSave" class="flex min-h-0 flex-1 flex-col">
           <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Name</label>
-            <input v-model="form.name" type="text" placeholder="e.g. Mock user profile" class="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Name</label>
+              <input v-model="form.name" type="text" placeholder="e.g. Mock user profile" class="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Group <span class="font-normal text-gray-400">(optional)</span></label>
+              <select
+                v-model="form.group"
+                :disabled="!(props.groups?.length)"
+                class="w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+              >
+                <option value="">(No group)</option>
+                <option v-for="g in props.groups ?? []" :key="g" :value="g">{{ g }}</option>
+              </select>
+              <p v-if="!(props.groups?.length)" class="mt-1 text-xs text-gray-400">No groups yet — create one first.</p>
+            </div>
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">URL Pattern</label>

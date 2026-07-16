@@ -10,6 +10,12 @@ export function serializeRule(rule: Rule): string {
   return JSON.stringify(plain, null, 2)
 }
 
+export function serializeRules(rules: Rule[]): string {
+  // Envelope form ({ rules: [...] }) round-trips through parseImportFile.
+  const plain = JSON.parse(JSON.stringify(rules)) as Rule[]
+  return JSON.stringify({ rules: plain }, null, 2)
+}
+
 export function parseImportFile(text: string): Rule[] {
   let data: unknown
   try {

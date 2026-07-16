@@ -44,11 +44,14 @@ export interface Rule {
   updatedAt: number
   mock?: MockConfig
   request?: RequestConfig
+  /** Optional group name. Rules sharing a group can be toggled together. Not used at interception time. */
+  group?: string
 }
 
 export const StorageKeys = {
   RULES: 'rules',
   GLOBAL_ENABLED: 'globalEnabled',
+  GROUPS: 'groups',
 } as const
 
 export type MessageType = 'GET_MOCK_RULES'

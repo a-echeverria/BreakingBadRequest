@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import type { Rule } from '../shared/types'
 import { useRulesStore } from './stores/rules'
-import { serializeRule, parseImportFile } from '../shared/importExport'
+import { serializeRule, serializeRules, parseImportFile } from '../shared/importExport'
 import RuleList from './components/RuleList.vue'
 import RuleEditor from './components/RuleEditor.vue'
+import GroupEditor from './components/GroupEditor.vue'
 
 const store = useRulesStore()
 const editorOpen = ref(false)
 const editingRule = ref<Rule | null>(null)
+const groupEditorOpen = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
+const selectedIds = ref<string[]>([])
 
 onMounted(() => store.loadRules())
 
@@ -34,19 +37,93 @@ function handleSave(rule: Rule) {
 }
 
 async function handleDelete(id: string) {
-  if (confirm('Delete this rule?')) await store.deleteRule(id)
+  if (confirm('Delete this rule?')) {
+    await store.deleteRule(id)
+    selectedIds.value = selectedIds.value.filter((s) => s !== id)
+  }
+}
+
+function download(json: string, filename: string) {
+  const blob = new Blob([json], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 function handleExport(rule: Rule) {
-  const json = serializeRule(rule)
-  const blob = new Blob([json], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
   const slug = (rule.name || 'rule').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `breakingbadrequest-${slug}.json`
-  a.click()
-  URL.revokeObjectURL(url)
+  download(serializeRule(rule), `breakingbadrequest-${slug}.json`)
+}
+
+function exportSelected() {
+  const chosen = store.rules.filter((r) => selectedIds.value.includes(r.id))
+  if (!chosen.length) return
+  download(serializeRules(chosen), `breakingbadrequest-rules.json`)
+}
+
+async function deleteSelected() {
+  const n = selectedIds.value.length
+  if (!n) return
+  if (confirm(`Delete ${n} selected rule${n === 1 ? '' : 's'}?`)) {
+    await store.deleteRules(selectedIds.value)
+    selectedIds.value = []
+  }
+}
+
+// --- selection ---
+const allSelected = computed(
+  () => store.rules.length > 0 && selectedIds.value.length === store.rules.length,
+)
+
+function toggleSelectAll() {
+  selectedIds.value = allSelected.value ? [] : store.rules.map((r) => r.id)
+}
+
+function toggleSelect(id: string) {
+  const i = selectedIds.value.indexOf(id)
+  if (i >= 0) selectedIds.value.splice(i, 1)
+  else selectedIds.value.push(id)
+}
+
+function selectMany({ ids, selected }: { ids: string[]; selected: boolean }) {
+  if (selected) {
+    selectedIds.value = [...new Set([...selectedIds.value, ...ids])]
+  } else {
+    const drop = new Set(ids)
+    selectedIds.value = selectedIds.value.filter((id) => !drop.has(id))
+  }
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+function handleGroupToggle({ group, active }: { group: string; active: boolean }) {
+  store.setGroupActive(group, active)
+}
+
+async function handleCreateGroup(name: string) {
+  try {
+    await store.createGroup(name)
+    groupEditorOpen.value = false
+  } catch (err) {
+    alert(err instanceof Error ? err.message : 'Failed to create group.')
+  }
+}
+
+async function handleGroupDelete(group: string) {
+  const count = store.rules.filter((r) => (r.group?.trim() ?? '') === group).length
+  const warning = count
+    ? `Delete group "${group}"? Its ${count} rule${count === 1 ? '' : 's'} will become ungrouped (the rules are kept).`
+    : `Delete group "${group}"?`
+  if (confirm(warning)) await store.deleteGroup(group)
+}
+
+function handleReassign({ id, group }: { id: string; group: string }) {
+  store.setRuleGroup(id, group)
 }
 
 function triggerImport() {
@@ -100,6 +177,9 @@ async function handleImportFile(event: Event) {
             class="hidden"
             @change="handleImportFile"
           />
+          <button @click="groupEditorOpen = true" class="rounded-lg border border-purple-200 px-4 py-2 text-sm font-medium text-purple-700 hover:bg-purple-50">
+            + New Group
+          </button>
           <button @click="openNew" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
             + New Rule
           </button>
@@ -109,21 +189,59 @@ async function handleImportFile(event: Event) {
 
     <main class="mx-auto max-w-3xl px-6 py-8">
       <div v-if="store.loading" class="py-16 text-center text-gray-400">Loading...</div>
-      <RuleList
-        v-else
-        :rules="store.rules"
-        @toggle="store.toggleRule"
-        @edit="openEdit"
-        @export="handleExport"
-        @delete="handleDelete"
-      />
+      <template v-else>
+        <!-- Selection toolbar -->
+        <div v-if="store.rules.length" class="mb-4 flex items-center gap-3 rounded-lg border bg-white px-4 py-2 shadow-sm">
+          <label class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+            <input type="checkbox" :checked="allSelected" @change="toggleSelectAll" class="h-4 w-4 cursor-pointer accent-blue-600" />
+            Select all
+          </label>
+          <template v-if="selectedIds.length">
+            <span class="text-sm font-medium text-gray-700">{{ selectedIds.length }} selected</span>
+            <div class="ml-auto flex items-center gap-2">
+              <button @click="exportSelected" class="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
+                Export selected
+              </button>
+              <button @click="deleteSelected" class="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50">
+                Delete selected
+              </button>
+              <button @click="clearSelection" class="rounded-lg border px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+                Clear
+              </button>
+            </div>
+          </template>
+        </div>
+
+        <RuleList
+          :rules="store.rules"
+          :groups="store.groupNames"
+          :selected-ids="selectedIds"
+          @toggle="store.toggleRule"
+          @edit="openEdit"
+          @export="handleExport"
+          @delete="handleDelete"
+          @select="toggleSelect"
+          @select-many="selectMany"
+          @group-toggle="handleGroupToggle"
+          @group-delete="handleGroupDelete"
+          @reassign="handleReassign"
+        />
+      </template>
     </main>
 
     <RuleEditor
       :open="editorOpen"
       :rule="editingRule"
+      :groups="store.groupNames"
       @save="handleSave"
       @close="closeEditor"
+    />
+
+    <GroupEditor
+      :open="groupEditorOpen"
+      :existing="store.groupNames"
+      @create="handleCreateGroup"
+      @close="groupEditorOpen = false"
     />
   </div>
 </template>

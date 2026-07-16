@@ -13,6 +13,17 @@ export async function saveRules(rules: Rule[]): Promise<void> {
   await browser.storage.local.set({ [StorageKeys.RULES]: plain })
 }
 
+export async function getGroups(): Promise<string[]> {
+  const result = await browser.storage.local.get(StorageKeys.GROUPS)
+  return (result[StorageKeys.GROUPS] as string[]) ?? []
+}
+
+export async function saveGroups(groups: string[]): Promise<void> {
+  // Strip Vue/Pinia reactive proxies — Firefox's structured clone rejects them (DataCloneError).
+  const plain = JSON.parse(JSON.stringify(groups)) as string[]
+  await browser.storage.local.set({ [StorageKeys.GROUPS]: plain })
+}
+
 export async function getGlobalEnabled(): Promise<boolean> {
   const result = await browser.storage.local.get(StorageKeys.GLOBAL_ENABLED)
   const value = result[StorageKeys.GLOBAL_ENABLED]

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { Rule } from '../../shared/types'
 
-const props = defineProps<{ rule: Rule }>()
+const props = defineProps<{ rule: Rule; selected?: boolean }>()
 const emit = defineEmits<{
   toggle: [id: string]
   edit: [rule: Rule]
   export: [rule: Rule]
   delete: [id: string]
+  select: [id: string]
 }>()
 
 const TYPE_LABELS: Record<Rule['type'], string> = {
@@ -22,8 +23,17 @@ const TYPE_COLORS: Record<Rule['type'], string> = {
 <template>
   <div
     class="flex items-center gap-4 rounded-lg border bg-white p-4 shadow-sm transition-opacity"
-    :class="{ 'opacity-50': !rule.isActive }"
+    :class="[!rule.isActive ? 'opacity-50' : '', selected ? 'ring-2 ring-blue-400' : '']"
   >
+    <!-- Selection checkbox -->
+    <input
+      type="checkbox"
+      :checked="selected"
+      @change="emit('select', rule.id)"
+      class="h-4 w-4 shrink-0 cursor-pointer accent-blue-600"
+      aria-label="Select rule"
+    />
+
     <!-- Type badge -->
     <span
       class="shrink-0 rounded px-2 py-0.5 text-xs font-semibold uppercase text-white"
