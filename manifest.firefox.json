@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BreakingBadRequest",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Developer tool for API mocking and HTTP header modification",
   "browser_specific_settings": {
     "gecko": {
