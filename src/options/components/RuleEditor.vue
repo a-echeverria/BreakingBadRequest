@@ -15,15 +15,32 @@ function emptyRule(): Rule {
     mock: { method: 'GET', statusCode: 200, responseBody: '{}', contentType: 'application/json', headers: [] },
     request: emptyRequest() }
 }
-watch(() => props.rule, (r) => {
+// Re-key on `open` too: opening "New Rule" right after saving one leaves
+// props.rule at null → null (no change), so a rule-only watcher wouldn't
+// re-run and the form would keep the just-created rule (same id → an edit).
+watch([() => props.open, () => props.rule], ([open]) => {
+  if (!open) return
+  const r = props.rule
   if (r) {
     form.value = JSON.parse(JSON.stringify(r))
     if (form.value.mock && !form.value.mock.headers) form.value.mock.headers = []
     if (!form.value.request) form.value.request = emptyRequest()
     if (form.value.group == null) form.value.group = ''
+    normalizeOps(form.value)
+  } else {
+    form.value = emptyRule()
   }
-  else form.value = emptyRule()
 }, { immediate: true })
+
+// Legacy rules may carry the removed 'add' operation; treat it as 'set'.
+function normalizeOps(r: Rule) {
+  const fix = (ops?: { operation: HeaderAction['operation'] }[]) => {
+    for (const o of ops ?? []) if ((o.operation as string) === 'add') o.operation = 'set'
+  }
+  fix(r.mock?.headers)
+  fix(r.request?.requestHeaders)
+  fix(r.request?.queryParams)
+}
 function addMockHeader() { form.value.mock!.headers!.push({ name: '', value: '', operation: 'set' }) }
 function removeMockHeader(i: number) { form.value.mock!.headers!.splice(i, 1) }
 function addQP() { form.value.request!.queryParams!.push({ name: '', value: '', operation: 'set' }) }
@@ -37,7 +54,7 @@ const isRequest = computed(() => form.value.type === 'request')
 const METHODS = ['GET','POST','PUT','DELETE','PATCH','*']
 const REQ_METHODS = ['KEEP','GET','POST','PUT','DELETE','PATCH']
 const OPS: { value: HeaderAction['operation']; label: string }[] = [
-  { value: 'set', label: 'Set (override)' }, { value: 'add', label: 'Add (append)' }, { value: 'remove', label: 'Remove' }
+  { value: 'set', label: 'Set (override or add)' }, { value: 'remove', label: 'Remove' }
 ]
 </script>
 

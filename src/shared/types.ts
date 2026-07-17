@@ -1,7 +1,8 @@
 export interface HeaderAction {
   name: string
   value?: string
-  operation: 'add' | 'remove' | 'set'
+  /** 'set' overrides an existing header or adds it if absent. 'remove' deletes it. */
+  operation: 'set' | 'remove'
 }
 
 export interface MockConfig {
@@ -16,7 +17,8 @@ export interface MockConfig {
 export interface QueryParamOp {
   name: string
   value?: string
-  operation: 'add' | 'set' | 'remove'
+  /** 'set' overrides an existing param or adds it if absent. 'remove' deletes it. */
+  operation: 'set' | 'remove'
 }
 
 export interface RequestConfig {

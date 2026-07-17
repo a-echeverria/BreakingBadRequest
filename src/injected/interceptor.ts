@@ -13,12 +13,14 @@
   interface HeaderAction {
     name: string
     value?: string
-    operation: 'add' | 'remove' | 'set'
+    // 'set' overrides or adds; 'remove' deletes. (Legacy 'add' rules are
+    // treated as 'set' since any non-'remove' op falls through to set below.)
+    operation: 'set' | 'remove'
   }
   interface QueryParamOp {
     name: string
     value?: string
-    operation: 'add' | 'set' | 'remove'
+    operation: 'set' | 'remove'
   }
   interface RequestConfig {
     method?: string
@@ -187,6 +189,27 @@
     return new Promise((resolve) => setTimeout(resolve, ms))
   }
 
+  // Resolve once rules have arrived from the content script, or after a short
+  // grace period. Requests fired before the async rule push (common at page
+  // load) would otherwise slip through unmatched.
+  function waitForRules(): Promise<void> {
+    if (rulesReady) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const t = setTimeout(() => {
+        window.removeEventListener('message', onMsg)
+        resolve()
+      }, 300)
+      const onMsg = (ev: MessageEvent) => {
+        if (ev.data?.source === 'WOMM_CONTENT' && ev.data?.type === 'SET_MOCK_RULES') {
+          clearTimeout(t)
+          window.removeEventListener('message', onMsg)
+          resolve()
+        }
+      }
+      window.addEventListener('message', onMsg)
+    })
+  }
+
   // ── Request transformation ────────────────────────────────────────────────
   interface TransformResult {
     url: string
@@ -221,12 +244,9 @@
           if (op.operation === 'remove') {
             u.searchParams.delete(op.name)
             mods.push(`-query ${op.name}`)
-          } else if (op.operation === 'set') {
+          } else {
             u.searchParams.set(op.name, op.value ?? '')
             mods.push(`query ${op.name}=${op.value ?? ''}`)
-          } else {
-            u.searchParams.append(op.name, op.value ?? '')
-            mods.push(`+query ${op.name}=${op.value ?? ''}`)
           }
         }
         newUrl = u.href
@@ -253,7 +273,6 @@
     const headers = (cfg.requestHeaders ?? []).filter((h) => h.name)
     for (const h of headers) {
       if (h.operation === 'remove') mods.push(`-header ${h.name}`)
-      else if (h.operation === 'add') mods.push(`+header ${h.name}`)
       else mods.push(`header ${h.name}`)
     }
 
@@ -270,11 +289,11 @@
     return { url: newUrl, method: newMethod, headers, body, replaceBody, modifications: mods }
   }
 
-  // Apply header ops onto a Headers object (for fetch).
+  // Apply header ops onto a Headers object (for fetch). 'set' overrides an
+  // existing header or adds it when absent; 'remove' deletes it.
   function applyHeaderOps(headers: Headers, ops: HeaderAction[]): void {
     for (const op of ops) {
       if (op.operation === 'remove') headers.delete(op.name)
-      else if (op.operation === 'add') headers.append(op.name, op.value ?? '')
       else headers.set(op.name, op.value ?? '')
     }
   }
@@ -291,12 +310,8 @@
       const key = op.name.toLowerCase()
       if (op.operation === 'remove') {
         map.delete(key)
-      } else if (op.operation === 'set') {
-        map.set(key, { name: op.name, value: op.value ?? '' })
       } else {
-        const existing = map.get(key)
-        const value = existing ? `${existing.value}, ${op.value ?? ''}` : (op.value ?? '')
-        map.set(key, { name: existing?.name ?? op.name, value })
+        map.set(key, { name: op.name, value: op.value ?? '' })
       }
     }
     return map
@@ -329,19 +344,7 @@
       'GET'
     ).toUpperCase()
 
-    if (!rulesReady) {
-      await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, 300)
-        const onMsg = (ev: MessageEvent) => {
-          if (ev.data?.source === "WOMM_CONTENT" && ev.data?.type === "SET_MOCK_RULES") {
-            clearTimeout(t)
-            window.removeEventListener("message", onMsg)
-            resolve()
-          }
-        }
-        window.addEventListener("message", onMsg)
-      })
-    }
+    if (!rulesReady) await waitForRules()
     const rule = findMatchingRule(url, method)
     debug("debug:: [interceptor] fetch", method, url, "rulesReady:", rulesReady, "rules:", mockRules.length, "match:", rule ? rule.urlPattern : null)
     if (rule && actsAsMock(rule) && rule.mock) {
@@ -408,6 +411,14 @@
     private _method = 'GET'
     private _url = ''
     private _transform: TransformResult | null = null
+    // When rules haven't loaded by open() time, defer matching to send().
+    private _deferred = false
+    private _openArgs: { async: boolean; user?: string | null; password?: string | null } = {
+      async: true,
+    }
+    // App-set headers, recorded only while deferred so we can replay the ones
+    // our ops don't override after a late re-open.
+    private _appHeaders: { name: string; value: string }[] = []
 
     open(
       method: string,
@@ -418,37 +429,58 @@
     ): void {
       this._method = method.toUpperCase()
       this._url = url.toString()
-      this._mockRule = findMatchingRule(this._url, this._method)
+      this._openArgs = { async: async ?? true, user, password }
+      this._appHeaders = []
 
-      // For a request rule, compute the URL/method rewrite up front and open
-      // against the rewritten target so the real request goes to the new URL.
-      let openMethod = method
-      let openUrl: string | URL = url
-      if (this._mockRule && actsAsRequest(this._mockRule) && this._mockRule.request) {
-        this._transform = applyRequestTransform(this._url, this._method, this._mockRule.request)
-        openMethod = this._transform.method
-        openUrl = this._transform.url
+      if (rulesReady) {
+        this._deferred = false
+        this._evaluate()
+      } else {
+        // The rule push is async and may not have landed yet. Open against the
+        // original target now; send() re-evaluates (and re-opens) once rules load.
+        this._deferred = true
+        this._mockRule = null
+        this._transform = null
       }
 
       // Always open the real request so setRequestHeader/withCredentials/responseType
       // stay valid. When mocking we skip super.send(), so no network request is issued.
-      if (async === undefined) {
-        super.open(openMethod, openUrl as string)
-      } else {
-        super.open(openMethod, openUrl as string, async, user ?? undefined, password ?? undefined)
+      this._openReal()
+    }
+
+    // Match current URL/method against the rules and precompute any request-rule
+    // URL/method/header transform.
+    private _evaluate(): void {
+      this._mockRule = findMatchingRule(this._url, this._method)
+      this._transform = null
+      if (this._mockRule && actsAsRequest(this._mockRule) && this._mockRule.request) {
+        this._transform = applyRequestTransform(this._url, this._method, this._mockRule.request)
       }
     }
 
+    // Open the underlying request against the (possibly rewritten) target.
+    private _openReal(): void {
+      const method = this._transform ? this._transform.method : this._method
+      const url = this._transform ? this._transform.url : this._url
+      const { async, user, password } = this._openArgs
+      super.open(method, url, async, user ?? undefined, password ?? undefined)
+    }
+
     setRequestHeader(name: string, value: string): void {
-      // For request rules, suppress the app's own value on headers we set or
-      // remove, so our ops (applied in send) fully override rather than combine.
+      if (this._deferred) {
+        // Rules unknown yet — record then set. If a request rule turns out to
+        // override this header, send() re-opens on a clean slate and skips it.
+        this._appHeaders.push({ name, value })
+        super.setRequestHeader(name, value)
+        return
+      }
+      // For request rules, suppress the app's own value on any header we target
+      // so our op (applied in send) fully overrides rather than combines.
       const cfg = this._mockRule?.request
       if (cfg && this._mockRule && actsAsRequest(this._mockRule)) {
         const lname = name.toLowerCase()
         const overridden = (cfg.requestHeaders ?? []).some(
-          (o) =>
-            o.name.toLowerCase() === lname &&
-            (o.operation === 'remove' || o.operation === 'set')
+          (o) => o.name.toLowerCase() === lname
         )
         if (overridden) return
       }
@@ -456,12 +488,34 @@
     }
 
     send(body?: Document | XMLHttpRequestBodyInit | null): void {
+      if (this._deferred) {
+        waitForRules().then(() => {
+          this._deferred = false
+          this._evaluate()
+          // A matching request rule must apply on a clean header slate: re-open
+          // (clearing app-set headers) then replay the ones we don't override.
+          if (this._mockRule && actsAsRequest(this._mockRule) && this._transform) {
+            this._openReal()
+            const ops = this._mockRule.request?.requestHeaders ?? []
+            for (const h of this._appHeaders) {
+              const overridden = ops.some((o) => o.name.toLowerCase() === h.name.toLowerCase())
+              if (!overridden) super.setRequestHeader(h.name, h.value)
+            }
+          }
+          this._dispatch(body)
+        })
+        return
+      }
+      this._dispatch(body)
+    }
+
+    private _dispatch(body?: Document | XMLHttpRequestBodyInit | null): void {
       const rule = this._mockRule
 
       if (rule && actsAsRequest(rule) && this._transform) {
         const t = this._transform
         // Apply header ops now (after open, before send). 'remove' ops are handled
-        // by suppression in setRequestHeader, so only 'set'/'add' emit a value.
+        // by suppression in setRequestHeader, so only 'set' emits a value.
         for (const h of t.headers) {
           if (h.operation === 'remove') continue
           super.setRequestHeader(h.name, h.value ?? '')
