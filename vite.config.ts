@@ -44,6 +44,12 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: isFirefox ? 'dist/firefox' : 'dist/chrome',
       emptyOutDir: true,
+      // ES2022 keeps class fields native. Lower targets make esbuild emit a
+      // `__publicField` helper as top-level `var`s outside the interceptor's
+      // IIFE; in the page's MAIN world those become globals that the page's own
+      // minified code overwrites (e.g. Google Sheets' `I`), so constructing the
+      // patched XMLHttpRequest calls into page code and throws.
+      target: 'es2022',
       rollupOptions: {
         output: {
           entryFileNames: (chunk) => {

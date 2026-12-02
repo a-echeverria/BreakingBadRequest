@@ -488,6 +488,9 @@
     }
 
     send(body?: Document | XMLHttpRequestBodyInit | null): void {
+      // A synchronous send must complete before returning, so it can't wait for
+      // rules: it goes out unmatched (the request was already opened as-is).
+      if (this._deferred && !this._openArgs.async) this._deferred = false
       if (this._deferred) {
         waitForRules().then(() => {
           this._deferred = false
